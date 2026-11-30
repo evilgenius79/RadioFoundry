@@ -7444,6 +7444,67 @@ static void test_p25_permit(void)
 	run(1500);
 	CHECK(hw.tx_calls == calls && !hw.keyed && sm.view.state == RS_IDLE);
 
+	// A reference trim change comes due during the permit (RREQ_RETUNE): its tune waits, as it does for a transmission,
+	// so the press still keys, and the tune follows the transmission
+	req(RREQ_RETUNE, 0);
+	run(RADIO_RETUNE_SETTLE_MS - 10);
+	calls = hw.tx_calls;
+	req(RREQ_PTT, 1);			// due 10 ms into the permit
+	CHECK(sm.air_permit_ms != 0 && sm.retune_due && !hw.keyed);
+	run(20);
+	CHECK(sm.air_permit_ms != 0 && sm.retune_due && !hw.keyed);
+	run(400);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == calls + 1 && sm.retune_pending);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed && !sm.retune_due && !sm.retune_pending);
+	// ... and PTT let go during that permit: nothing keys, and the tune comes then
+	int tunes = hw.rx_calls;
+	req(RREQ_RETUNE, 0);
+	run(RADIO_RETUNE_SETTLE_MS - 10);
+	req(RREQ_PTT, 1);
+	run(20);
+	CHECK(sm.air_permit_ms != 0 && sm.retune_due && hw.rx_calls == tunes);
+	req(RREQ_PTT, 0);
+	run(100);
+	CHECK(hw.tx_calls == calls + 1 && !hw.keyed && !sm.retune_due && hw.rx_calls == tunes + 1);
+
+	// The VFO's TX frequency doesn't change during the permit, as it doesn't while transmitting: the key-up is on the
+	// frequency the radio shows
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, 446100000);
+	req(RREQ_MODE, RADIO_MODE_P25);
+	run(100);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_P25 && radio_p25_running());
+	req(RREQ_PTT, 1);
+	run(10);
+	CHECK(sm.air_permit_ms != 0 && !hw.keyed);
+	req(RREQ_VFO_TX, 451000000);
+	CHECK(sm.view.ch.tx_hz == 446100000);
+	run(400);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_hz == 446100000 && sm.view.ch.tx_hz == 446100000);
+	req(RREQ_PTT, 0);
+	run(600);
+	req(RREQ_VFO, 0);
+	run(100);
+	CHECK(!sm.view.vfo && sm.view.ch.mode == RADIO_MODE_P25 && radio_p25_running() && sm.view.state == RS_IDLE);
+
+	// The engine gone under the permit other than by a tune: the press is refused once the permit is over, as PTT is
+	// with no engine, and nothing keys
+	calls = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(10);
+	CHECK(sm.air_permit_ms != 0 && radio_p25_running());
+	radio_p25_end();
+	run(600);
+	CHECK(sm.air_permit_ms == 0 && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
+	CHECK(!hw.keyed && hw.tx_calls == calls);
+	req(RREQ_PTT, 0);
+	req(RREQ_CH_STEP, 1);
+	req(RREQ_CH_STEP, -1);
+	run(300);
+	CHECK(radio_p25_running() && sm.view.state == RS_IDLE);
+
 	// The switch off: keyed at once, no beep
 	ui_svc_apply(UI_SET_TALK_PERMIT, 0);
 	run(20);

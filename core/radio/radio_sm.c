@@ -138,6 +138,11 @@ enum { AIR_HEARD_NONE, AIR_HEARD_PENDING, AIR_HEARD_PLAYED, AIR_HEARD_OTHER };
 #else
 #define BENCH_HELD(sm)		false
 #endif
+#if CONFIG_AIR
+#define PERMIT_HELD(sm)		((sm)->air_permit_ms != 0)	// PTT held, the talk permit playing before keying (air_talk)
+#else
+#define PERMIT_HELD(sm)		false
+#endif
 
 static const uint32_t vfo_start_hz[] = { 146520000, 145500000, 446000000, 433500000 };
 
@@ -8915,8 +8920,8 @@ static void vfo_set_request(radio_sm_t *sm, const radio_req_t *req, bool busy, u
 static void vfo_tx_request(radio_sm_t *sm, const radio_req_t *req, bool busy)
 {
 	uint32_t tx = req->arg > 0 ? (uint32_t)req->arg : sm->vfo_ch.rx_hz;
-	if (busy || !sm->view.vfo || req->arg < 0 || !board_in_band(tx, true)) {
-		return;
+	if (busy || PERMIT_HELD(sm) || !sm->view.vfo || req->arg < 0 || !board_in_band(tx, true)) {
+		return;		// the talk permit before keying has the frequency its key-up is on already
 	}
 	sm->vfo_ch.tx_hz = tx;
 	sm->view.ch.tx_hz = tx;
@@ -9991,7 +9996,8 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
 #endif
 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
-	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
+	// not at every step. It waits for an APRS job, and for the talk permit before keying (the tune would end it, and
+	// the press with it); while transmitting or a hotspot, for the end of it
 	if (sm->retune_due && (int32_t)(now_ms - sm->retune_due_ms) >= 0) {
 		bool aprs = false;
 #if CONFIG_APRS_AFSK
@@ -10000,7 +10006,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		if (sm->view.state == RS_TX || sm->hotspot || BENCH_HELD(sm)) {
 			sm->retune_due = false;
 			sm->retune_pending = true;
-		} else if (!aprs) {
+		} else if (!aprs && !PERMIT_HELD(sm)) {
 			tune(sm, now_ms);
 		}
 	}
@@ -10330,6 +10336,8 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_AIR
 	if (air_running()) {
 		air_tick(sm, now_ms);
+	} else if (PERMIT_HELD(sm)) {
+		air_permit_tick(sm, now_ms);	// the engine went under the permit, and not by a tune: the press ends here
 	}
 #endif
 #if CONFIG_AIR_RAW

@@ -628,7 +628,8 @@ three superframes (1080 ms) the over is held for.
 On the speaker the start tone follows the board: a board with `CAP_BEEP_NOT_ON_AIR` plays a DMR start tone before keying,
 in the talk permit's hold (`permit_before_key`), and a P25 or NXDN one too: PTT on a conventional channel plays it and
 the key-up waits until it and the board's queued audio are over (at least 40 ms, at most `SIG_MAX_MS` + 300 ms;
-`air_talk`), and letting go meanwhile keys nothing. On a trunked P25 channel the same happens at the grant, on the
+`air_talk`), and letting go meanwhile keys nothing. The VFO's TX frequency doesn't change meanwhile, as it doesn't
+while transmitting (`RREQ_VFO_TX`), so the key-up is on the frequency shown. On a trunked P25 channel the same happens at the grant, on the
 voice channel: the permit plays as it keys where beeps sound on air, and on such a board first, the key-up waiting for
 it, and a key-up cancelled there gives the grant back ([p25.md](p25.md)). Every board plays the FM start tone on the speaker as
 it keys (the FM transmitter leaves the audio path open). A board with `hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air: the core turns the sidetone on with the tone and off when it ends, and plays no separate beep. The end
@@ -818,7 +819,8 @@ The hook returns whether the board takes the trim at the next tune. A board that
 one that applies it when it tunes returns true, and the caller (the UI, the debug link) then asks the radio task to
 tune again (`radio_req_retune`, the `RREQ_RETUNE` request). A tune ends a reception in progress, so the radio task tunes
 once the trim has held still `RADIO_RETUNE_SETTLE_MS` (400 ms), not at each step: when idle, after an APRS
-transmission, or at the end of a transmission or the hotspot. Until then the hotspot or a transmission in progress
+transmission, after a P25 or NXDN talk permit before keying (4.3: the tune would end it), or at the end of a
+transmission or the hotspot. Until then the hotspot or a transmission in progress
 keeps the trim it started with on receive. The RF chips' bus stays the radio task's.
 
 The value is a correction to enter by hand: measure the carrier against a reference (a frequency counter, a service
